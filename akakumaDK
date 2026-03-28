@@ -1,0 +1,237 @@
+local P = game:GetService("Players").LocalPlayer
+local PlayerGui = P:FindFirstChild("PlayerGui") or P:WaitForChild("PlayerGui", 10)
+local S = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+
+if PlayerGui:FindFirstChild("TerukumaUltimate") then PlayerGui.TerukumaUltimate:Destroy() end
+
+local d, speedVal, jumpVal, tgt = nil, 0, 50, nil
+local conns = {Inf = nil, Clip = nil, Anti = nil}
+local activeEntries = {}
+local activeNotifications = {}
+local afkStartTime = 0 
+_G.TerukumaESP = false
+
+-- --- 💡 フルブライト用設定保存 ---
+local orig = {
+    Brightness = Lighting.Brightness,
+    ClockTime = Lighting.ClockTime,
+    FogEnd = Lighting.FogEnd,
+    GlobalShadows = Lighting.GlobalShadows,
+    Ambient = Lighting.Ambient
+}
+
+-- GUI全体
+local g = Instance.new("ScreenGui", PlayerGui)
+g.Name, g.ResetOnSpawn, g.IgnoreGuiInset, g.DisplayOrder = "TerukumaUltimate", false, true, 9999999
+
+-- --- 🔔 通知スタック再配置 ---
+local function repositionNotifications()
+    for i, nf in ipairs(activeNotifications) do
+        local targetY = 0.1 + ((i - 1) * 0.07)
+        nf:TweenPosition(UDim2.new(1, -260, targetY, 0), "Out", "Quad", 0.3, true)
+    end
+end
+
+-- --- 🌟 通知機能 ---
+local function showNotify(player, isArriving)
+    task.spawn(function()
+        local nf = Instance.new("Frame", g)
+        nf.Size, nf.Position = UDim2.new(0, 250, 0, 50), UDim2.new(1, 10, 0.1, 0)
+        nf.BackgroundColor3 = isArriving and Color3.fromRGB(35, 60, 45) or Color3.fromRGB(40, 40, 40)
+        nf.BackgroundTransparency = 0.3
+        Instance.new("UICorner", nf)
+        local img = Instance.new("ImageLabel", nf)
+        img.Size, img.Position = UDim2.new(0, 40, 0, 40), UDim2.new(0, 5, 0.5, -20)
+        img.BackgroundTransparency = 1
+        Instance.new("UICorner", img).CornerRadius = UDim.new(1,0)
+        local txt = Instance.new("TextLabel", nf)
+        txt.Size, txt.Position = UDim2.new(1, -55, 1, 0), UDim2.new(0, 50, 0, 0)
+        txt.Text = "<b>" .. player.DisplayName .. "</b> (@" .. player.Name .. ")\n" .. (isArriving and "サーバーに参加しました" or "サーバーから退出しました")
+        txt.RichText, txt.TextColor3, txt.TextSize, txt.Font, txt.BackgroundTransparency = true, Color3.new(1,1,1), 11, 1, 1
+        txt.TextStrokeTransparency, txt.TextXAlignment = 0.5, Enum.TextXAlignment.Left
+        task.spawn(function() pcall(function() img.Image = game.Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size420x420) end) end)
+        table.insert(activeNotifications, nf)
+        repositionNotifications()
+        task.delay(4, function()
+            for i, v in ipairs(activeNotifications) do if v == nf then table.remove(activeNotifications, i) break end end
+            repositionNotifications()
+            if nf then nf:TweenPosition(UDim2.new(1, 10, nf.Position.Y.Scale, 0), "In", "Quad", 0.5, true); task.wait(0.5); nf:Destroy() end
+        end)
+    end)
+end
+
+-- --- ⏱️ AFK表示 ---
+local afkFrame = Instance.new("Frame", g)
+afkFrame.Size, afkFrame.Position = UDim2.new(0, 150, 0, 30), UDim2.new(0.5, -75, 0, 40)
+afkFrame.BackgroundColor3, afkFrame.BackgroundTransparency = Color3.new(0,0,0), 0.5
+afkFrame.Visible = false; Instance.new("UICorner", afkFrame)
+local afkLabel = Instance.new("TextLabel", afkFrame)
+afkLabel.Size, afkLabel.BackgroundTransparency, afkLabel.TextColor3, afkLabel.TextSize, afkLabel.Font = UDim2.new(1,0,1,0), 1, Color3.new(1,1,1), 14, 1
+afkLabel.Text = "AFK: 00分00秒"
+task.spawn(function() while task.wait(1) do if afkFrame.Visible then local diff = os.time() - afkStartTime; afkLabel.Text = string.format("AFK: %02d分%02d秒", math.floor(diff / 60), diff % 60) end end end)
+
+-- --- メインGUI構築 ---
+local menuBtn = Instance.new("TextButton", g)
+menuBtn.Size, menuBtn.Position, menuBtn.BackgroundColor3, menuBtn.BackgroundTransparency = UDim2.new(0, 60, 0, 25), UDim2.new(0, 10, 0, 55), Color3.new(0,0,0), 0.4
+menuBtn.Text, menuBtn.TextColor3, menuBtn.Font, menuBtn.TextSize = "MENU", Color3.new(1,1,1), Enum.Font.SourceSansBold, 12
+menuBtn.ZIndex, menuBtn.Active = 100, true; Instance.new("UICorner", menuBtn)
+
+local f = Instance.new("Frame", g)
+f.Name, f.Size, f.Position = "MainFrame", UDim2.new(0, 130, 0, 195), UDim2.new(0.5, -65, 0.5, -97.5)
+f.BackgroundColor3, f.BackgroundTransparency = Color3.new(0,0,0), .3
+f.Active, f.Draggable, f.Visible = true, true, true
+f.ZIndex = 50; Instance.new("UICorner", f)
+menuBtn.MouseButton1Click:Connect(function() f.Visible = not f.Visible end)
+
+local title = Instance.new("TextLabel", f)
+title.Size, title.Position, title.BackgroundTransparency = UDim2.new(1, 0, 0, 25), UDim2.new(0, 0, 0, 2), 1
+title.Text, title.Font, title.TextSize, title.ZIndex = "てるクマ v8.5", 1, 16, 51
+S.RenderStepped:Connect(function() title.TextColor3 = Color3.fromHSV(tick() % 5 / 5, 0.8, 1) end)
+
+-- --- ESP機能 ---
+local function applyESP(player, char)
+    task.spawn(function()
+        local head = char:WaitForChild("Head", 10)
+        if not head then return end
+        local h = char:FindFirstChild("TerukumaHighlight") or Instance.new("Highlight", char)
+        h.Name, h.FillColor, h.Enabled = "TerukumaHighlight", Color3.new(1,0,0), _G.TerukumaESP
+        local bGui = head:FindFirstChild("TerukumaESP") or Instance.new("BillboardGui", head)
+        bGui.Name, bGui.Size, bGui.AlwaysOnTop, bGui.StudsOffset, bGui.Enabled = "TerukumaESP", UDim2.new(0,60,0,60), true, Vector3.new(0, 1.5, 0), _G.TerukumaESP
+        local espImg = bGui:FindFirstChild("I") or Instance.new("ImageLabel", bGui)
+        espImg.Name, espImg.Size, espImg.Position, espImg.BackgroundTransparency = "I", UDim2.new(0, 25, 0, 25), UDim2.new(0.5, -12.5, 0, 0), 1
+        Instance.new("UICorner", espImg).CornerRadius = UDim.new(1,0)
+        local t = bGui:FindFirstChild("T") or Instance.new("TextLabel", bGui)
+        t.Name, t.Size, t.Position, t.BackgroundTransparency, t.Text = "T", UDim2.new(2,0,0,15), UDim2.new(-0.5, 0, 0, 26), 1, player.DisplayName
+        t.TextColor3, t.TextSize, t.Font, t.TextStrokeTransparency = Color3.new(1,1,1), 11, 1, 0
+        pcall(function() espImg.Image = game.Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size420x420) end)
+    end)
+end
+
+local function watchPlayer(player)
+    if player == P then return end
+    player.CharacterAdded:Connect(function(char) applyESP(player, char) end)
+    if player.Character then applyESP(player, player.Character) end
+end
+for _, pl in pairs(game.Players:GetPlayers()) do watchPlayer(pl) end
+game.Players.PlayerAdded:Connect(function(pl) showNotify(pl, true); watchPlayer(pl) end)
+
+-- --- プレイヤーリスト ---
+local sc = Instance.new("ScrollingFrame", f)
+sc.Size, sc.Position, sc.Visible = UDim2.new(0,180,0,250), UDim2.new(1,10,0,0), false
+sc.BackgroundColor3, sc.BackgroundTransparency, sc.ScrollBarThickness, sc.ZIndex = Color3.new(0,0,0), 0.5, 4, 60
+Instance.new("UICorner", sc)
+
+local function b(t, y, w, x, c, a, p)
+    local btn = Instance.new("TextButton", p or f)
+    btn.Size, btn.Position = UDim2.new(0, w, 0, 18), UDim2.new(0, x, 0, y)
+    btn.Text, btn.BackgroundColor3, btn.TextColor3 = t, c, Color3.new(1,1,1)
+    btn.Font, btn.TextSize, btn.ZIndex, btn.Active = 1, 10, (p and 61 or 51), true
+    Instance.new("UICorner", btn); btn.MouseButton1Click:Connect(a); return btn
+end
+
+local function updateList()
+    for _,v in pairs(sc:GetChildren()) do if v:IsA("TextButton") then v:Destroy() end end
+    activeEntries = {}
+    local yO = 0
+    for _, pl in pairs(game.Players:GetPlayers()) do 
+        if pl ~= P then 
+            local pB = b("", yO, 170, 5, Color3.fromRGB(25, 25, 25), function()
+                if not game.Players:FindFirstChild(pl.Name) then pB:Destroy(); updateList()
+                else tgt = pl; f:FindFirstChild("人へTP").Text = pl.DisplayName:sub(1,8); sc.Visible = false end
+            end, sc)
+            pB.Size = UDim2.new(0, 170, 0, 45)
+            local img = Instance.new("ImageLabel", pB); img.Size, img.Position, img.ZIndex, img.BackgroundTransparency = UDim2.new(0, 30, 0, 30), UDim2.new(0, 5, 0.5, -15), 62, 1; Instance.new("UICorner", img).CornerRadius = UDim.new(1,0)
+            local dN = Instance.new("TextLabel", pB); dN.Size, dN.Position, dN.Text, dN.ZIndex = UDim2.new(1,-80,0,15), UDim2.new(0,40,0,5), pl.DisplayName, 62; dN.TextColor3, dN.BackgroundTransparency, dN.Font, dN.TextSize, dN.TextXAlignment = Color3.new(1,1,1), 1, 1, 12, 0
+            local uN = Instance.new("TextLabel", pB); uN.Size, uN.Position, uN.Text, uN.ZIndex = UDim2.new(1,-80,0,15), UDim2.new(0,40,0,18), "@"..pl.Name, 62; uN.TextColor3, uN.BackgroundTransparency, uN.Font, uN.TextSize, uN.TextXAlignment = Color3.new(.7,.7,.7), 1, 1, 10, 0
+            task.spawn(function() pcall(function() img.Image = game.Players:GetUserThumbnailAsync(pl.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size420x420) end) end)
+            activeEntries[pl.UserId] = pB; yO += 50
+        end 
+    end 
+    sc.CanvasSize = UDim2.new(0,0,0,yO)
+end
+
+game.Players.PlayerRemoving:Connect(function(pl)
+    showNotify(pl, false)
+    if activeEntries[pl.UserId] then
+        local entry = activeEntries[pl.UserId]
+        entry.BackgroundColor3 = Color3.fromRGB(110, 50, 50)
+        local wifiIcon = Instance.new("TextLabel", entry)
+        wifiIcon.Text, wifiIcon.Size, wifiIcon.Position, wifiIcon.ZIndex = "📶❌", UDim2.new(0, 30, 0, 30), UDim2.new(1, -35, 0.5, -15), 65; wifiIcon.BackgroundTransparency, wifiIcon.TextColor3 = 1, Color3.new(1,1,1)
+    end
+end)
+
+-- --- スライダー・ボタン ---
+local top = 30
+b("保存", top, 55, 8, Color3.fromRGB(139,69,19), function() d = P.Character.HumanoidRootPart.CFrame end)
+b("移動", top, 55, 67, Color3.fromRGB(205,133,63), function() if d then P.Character.HumanoidRootPart.CFrame = d end end)
+local tpP = b("人へTP", top+22, 84, 8, Color3.fromRGB(160,82,45), function() if tgt and tgt.Character then P.Character.HumanoidRootPart.CFrame = tgt.Character.HumanoidRootPart.CFrame end end)
+tpP.Name = "人へTP"
+b("+", top+22, 25, 97, Color3.new(.2,.2,.2), function() sc.Visible = not sc.Visible; if sc.Visible then updateList() end end)
+
+local function sld(y, clr, fnc)
+    local sk = Instance.new("TextButton", f); sk.Size, sk.Position, sk.BackgroundColor3, sk.Text, sk.ZIndex = UDim2.new(0,114,0,4), UDim2.new(0,8,0,y), Color3.fromRGB(50,50,50), "", 51
+    local sd = Instance.new("Frame", sk); sd.Size, sd.Position, sd.BackgroundColor3, sd.ZIndex = UDim2.new(0,10,0,10), UDim2.new(0,0,0.5,-5), clr, 52; Instance.new("UICorner", sd).CornerRadius = UDim.new(1,0)
+    local m = false
+    local function up(i)
+        local x = math.clamp((i.Position.X - sk.AbsolutePosition.X) / sk.AbsoluteSize.X, 0, 1)
+        sd.Position = UDim2.new(x, -5, 0.5, -5); fnc(x)
+    end
+    sk.InputBegan:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then m = true; up(i) end end)
+    UIS.InputChanged:Connect(function(i) if m and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then up(i) end end)
+    UIS.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then m = false end end)
+end
+sld(top+50, Color3.new(0,1,0), function(x) speedVal = x * 150 end)
+sld(top+62, Color3.new(0,0.6,1), function(x) jumpVal = 50 + (x * 250) end)
+
+local function tglS(t, y, x, w, onF, offF)
+    local s = false
+    local btn; btn = b(t, y, w, x, Color3.fromRGB(80,80,80), function()
+        s = not s; btn.BackgroundColor3 = s and Color3.fromRGB(0,150,0) or Color3.fromRGB(80,80,80)
+        if s then onF() else offF() end
+    end)
+end
+
+-- --- 🚀 改良版 InfJP (スライダーの値 jumpVal を適用) ---
+tglS("InfJP", top+78, 8, 55, function() 
+    conns.Inf = UIS.JumpRequest:Connect(function() 
+        if P.Character and P.Character:FindFirstChild("HumanoidRootPart") then
+            -- スライダーの値 (jumpVal) を上方向の速度に直接適用
+            P.Character.HumanoidRootPart.Velocity = Vector3.new(P.Character.HumanoidRootPart.Velocity.X, jumpVal, P.Character.HumanoidRootPart.Velocity.Z)
+        end 
+    end) 
+end, function() 
+    if conns.Inf then conns.Inf:Disconnect(); conns.Inf = nil end 
+end)
+
+tglS("NoClip", top+78, 67, 55, function() 
+    local Clip = false
+    conns.Clip = S.Stepped:Connect(function()
+        if Clip == false and P.Character ~= nil then
+            for _,v in pairs(P.Character:GetDescendants()) do if v:IsA('BasePart') and v.CanCollide then v.CanCollide = false end end
+        end
+    end)
+end, function() if conns.Clip then conns.Clip:Disconnect(); conns.Clip = nil end; if P.Character then for _,p in pairs(P.Character:GetDescendants()) do if p:IsA("BasePart") then p.CanCollide = true end end end end)
+
+tglS("ESP", top+100, 8, 55, function() _G.TerukumaESP = true; for _, pl in pairs(game.Players:GetPlayers()) do if pl.Character then if pl.Character:FindFirstChild("TerukumaHighlight") then pl.Character.TerukumaHighlight.Enabled = true end; if pl.Character:FindFirstChild("Head") and pl.Character.Head:FindFirstChild("TerukumaESP") then pl.Character.Head.TerukumaESP.Enabled = true end end end end, function() _G.TerukumaESP = false; for _, pl in pairs(game.Players:GetPlayers()) do if pl.Character then if pl.Character:FindFirstChild("TerukumaHighlight") then pl.Character.TerukumaHighlight.Enabled = false end; if pl.Character:FindFirstChild("Head") and pl.Character.Head:FindFirstChild("TerukumaESP") then pl.Character.Head.TerukumaESP.Enabled = false end end end end)
+tglS("AFK", top+100, 67, 55, function() afkStartTime = os.time(); afkFrame.Visible = true; conns.Anti = P.Idled:Connect(function() game:GetService("VirtualUser"):CaptureController(); game:GetService("VirtualUser"):ClickButton2(Vector2.new()) end) end, function() afkFrame.Visible = false; if conns.Anti then conns.Anti:Disconnect(); conns.Anti = nil end end)
+
+tglS("Bright", top+122, 8, 114, function() 
+    Lighting.Brightness = 2; Lighting.ClockTime = 14; Lighting.FogEnd = 100000; Lighting.GlobalShadows = false; Lighting.Ambient = Color3.new(1,1,1)
+end, function() 
+    Lighting.Brightness = orig.Brightness; Lighting.ClockTime = orig.ClockTime; Lighting.FogEnd = orig.FogEnd; Lighting.GlobalShadows = orig.GlobalShadows; Lighting.Ambient = orig.Ambient
+end)
+
+b("EXIT", top+144, 114, 8, Color3.fromRGB(130, 0, 0), function() P:Kick("終了") end)
+
+-- スピード・ジャンプ適用
+S.Heartbeat:Connect(function(dt)
+    pcall(function()
+        if P.Character and P.Character:FindFirstChild("Humanoid") then
+            local hum = P.Character.Humanoid
+            if hum.MoveDirection.Magnitude > 0 then P.Character.HumanoidRootPart.CFrame += (hum.MoveDirection * speedVal * dt) end
+            hum.JumpPower = jumpVal
+        end
+    end)
+end)
